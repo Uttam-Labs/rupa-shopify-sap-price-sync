@@ -44,8 +44,8 @@ class Settings:
         or os.getenv("POSTGRES_PRISMA_URL", "")
     )
 
-    shopify_api_key: str = os.getenv("SHOPIFY_API_KEY", "")
-    shopify_api_secret: str = os.getenv("SHOPIFY_API_SECRET", "")
+    shopify_api_key: str = os.getenv("SHOPIFY_API_KEY", "").strip()
+    shopify_api_secret: str = os.getenv("SHOPIFY_API_SECRET", "").strip()
     shopify_api_version: str = os.getenv("SHOPIFY_API_VERSION", "2026-10")
     shopify_scopes: str = os.getenv("SHOPIFY_SCOPES", "read_products,write_products")
 

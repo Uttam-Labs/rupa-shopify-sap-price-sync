@@ -57,6 +57,20 @@ def require_csrf(request: Request, db: Session) -> tuple:
     return authenticated
 
 
+def shopify_callback_hmac(params) -> str:
+    """Compute Shopify OAuth callback HMAC from every query field except hmac."""
+    canonical = "&".join(
+        f"{key}={value}"
+        for key, value in sorted(params.multi_items())
+        if key != "hmac"
+    )
+    return hmac.new(
+        settings.shopify_api_secret.encode("utf-8"),
+        canonical.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
 @router.get("/", include_in_schema=False)
 def home(request: Request, db: Session = Depends(get_db)):
     return FileResponse(STATIC / ("dashboard.html" if get_current_user(request, db) else "login.html"))
@@ -141,11 +155,8 @@ def install_shopify(shop: str, db: Session = Depends(get_db)):
 
 @router.get("/shopify/callback", include_in_schema=False)
 async def shopify_callback(request: Request, db: Session = Depends(get_db)):
-    params = dict(request.query_params)
-    supplied_hmac = params.pop("hmac", "")
-    params.pop("signature", None)
-    canonical = "&".join(f"{key}={value}" for key, value in sorted(params.items()))
-    expected_hmac = hmac.new(settings.shopify_api_secret.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+    supplied_hmac = request.query_params.get("hmac", "")
+    expected_hmac = shopify_callback_hmac(request.query_params)
     if not supplied_hmac or not hmac.compare_digest(supplied_hmac, expected_hmac):
         raise HTTPException(status_code=401, detail="Shopify callback signature is invalid.")
     try:
