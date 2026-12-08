@@ -181,17 +181,40 @@ async def shopify_callback(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="Shopify did not return an authorization code.")
     token_payload = await exchange_code(shop_domain, code)
     access_token = token_payload.get("access_token")
-    if not access_token:
+    refresh_token = token_payload.get("refresh_token")
+    expires_in = token_payload.get("expires_in")
+    refresh_token_expires_in = token_payload.get("refresh_token_expires_in")
+    if not access_token or not refresh_token or not expires_in or not refresh_token_expires_in:
         db.commit()
-        raise HTTPException(status_code=502, detail="Shopify did not return an access token.")
+        raise HTTPException(status_code=502, detail="Shopify did not return an expiring access-token and refresh-token pair. Check the Shopify app's token configuration and reinstall.")
+    try:
+        access_lifetime = int(expires_in)
+        refresh_lifetime = int(refresh_token_expires_in)
+    except (TypeError, ValueError) as exc:
+        db.commit()
+        raise HTTPException(status_code=502, detail="Shopify returned invalid token expiry values. Reinstall the app and try again.") from exc
+    if access_lifetime <= 0 or refresh_lifetime <= 0:
+        db.commit()
+        raise HTTPException(status_code=502, detail="Shopify returned invalid token expiry values. Reinstall the app and try again.")
+    installed_at = datetime.now(timezone.utc)
     installation = db.scalar(select(ShopInstallation).where(ShopInstallation.shop_domain == shop_domain))
     if installation is None:
-        installation = ShopInstallation(shop_domain=shop_domain, access_token_encrypted=encrypt_token(access_token), scopes=token_payload.get("scope", ""))
+        installation = ShopInstallation(
+            shop_domain=shop_domain,
+            access_token_encrypted=encrypt_token(access_token),
+            refresh_token_encrypted=encrypt_token(refresh_token),
+            access_token_expires_at=installed_at + timedelta(seconds=access_lifetime),
+            refresh_token_expires_at=installed_at + timedelta(seconds=refresh_lifetime),
+            scopes=token_payload.get("scope", ""),
+        )
         db.add(installation)
     else:
         installation.access_token_encrypted = encrypt_token(access_token)
+        installation.refresh_token_encrypted = encrypt_token(refresh_token)
+        installation.access_token_expires_at = installed_at + timedelta(seconds=access_lifetime)
+        installation.refresh_token_expires_at = installed_at + timedelta(seconds=refresh_lifetime)
         installation.scopes = token_payload.get("scope", "")
-        installation.installed_at = datetime.now(timezone.utc)
+        installation.installed_at = installed_at
     db.commit()
     return RedirectResponse("/?shopify_installed=1", status_code=303)
 
@@ -263,7 +286,7 @@ async def products(shop: str, request: Request, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="This Shopify store is not installed.")
     from app.services.shopify_service import list_variants
     try:
-        return await list_variants(installation)
+        return await list_variants(installation, db=db)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Could not load Shopify products: {exc}") from exc
 
@@ -307,7 +330,7 @@ async def manual_bulk_sync(payload: BulkSyncInput, request: Request, db: Session
         for item in db.scalars(select(SapCatalogItem).where(SapCatalogItem.sku.in_(skus))).all()
     }
     try:
-        variants = await list_variants(installation)
+        variants = await list_variants(installation, db=db)
     except Exception as exc:
         failed = []
         for sku in skus:

@@ -1,6 +1,8 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from sqlalchemy import inspect
+from sqlalchemy.types import DateTime, String
 
 from app.api.routes import router
 from app.core.config import settings
@@ -16,6 +18,27 @@ from app.models import catalog_item as _catalog_item_model  # noqa: F401
 async def lifespan(_app: FastAPI):
     # Create new application tables on first start; existing tables are left intact.
     Base.metadata.create_all(bind=engine)
+    # create_all doesn't alter an existing table. Add the expiring-token fields
+    # safely so existing Neon/Postgres installations can migrate on deployment.
+    with engine.begin() as connection:
+        columns = {column["name"] for column in inspect(connection).get_columns("shop_installations")}
+        additions = {
+            "refresh_token_encrypted": String(2048),
+            "access_token_expires_at": DateTime(timezone=True),
+            "refresh_token_expires_at": DateTime(timezone=True),
+        }
+        for name, column_type in additions.items():
+            if name in columns:
+                continue
+            sql_type = column_type.compile(dialect=engine.dialect)
+            if engine.dialect.name == "postgresql":
+                connection.exec_driver_sql(
+                    f'ALTER TABLE shop_installations ADD COLUMN IF NOT EXISTS "{name}" {sql_type}'
+                )
+            else:
+                connection.exec_driver_sql(
+                    f'ALTER TABLE shop_installations ADD COLUMN "{name}" {sql_type}'
+                )
     yield
 
 

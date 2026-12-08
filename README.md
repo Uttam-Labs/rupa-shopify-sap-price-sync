@@ -16,7 +16,7 @@ The app creates missing tables at startup and leaves existing tables in place. F
 
 The app needs a publicly reachable HTTPS URL for Shopify OAuth. For local development, expose the local server through a trusted HTTPS development tunnel and set `APP_URL` to that tunnel URL. In the Shopify Dev Dashboard, configure App URL as `APP_URL`, and Allowed redirection URL as `APP_URL/shopify/callback`. This standalone FastAPI OAuth implementation uses the authorization-code installation flow; enable the legacy install flow in the app version if the dashboard requires that mode. Request `read_products,write_products`, release the version, then install the app on the store. Keep the Shopify client secret in `.env` only.
 
-The app stores a hash of administrator session cookies in PostgreSQL. Shopify access tokens are encrypted at rest using a key derived from `APP_SECRET_KEY`. Set the production app URL to HTTPS so the browser receives secure, cross-site-compatible session cookies when the app is opened inside Shopify Admin. Vercel Marketplace Postgres integrations supply a connection URL; set it as `DATABASE_URL` if it is not already mapped to that name.
+The app stores a hash of administrator session cookies in PostgreSQL. Shopify access and refresh tokens are encrypted at rest using a key derived from `APP_SECRET_KEY`; expiry timestamps are stored alongside them. The app refreshes expiring offline tokens before Shopify API calls and saves the rotated token pair. Existing Shopify installations need to be reinstalled/reconnected once to receive a refresh token. Set the production app URL to HTTPS so the browser receives secure, cross-site-compatible session cookies when the app is opened inside Shopify Admin. Vercel Marketplace Postgres integrations supply a connection URL; set it as `DATABASE_URL` if it is not already mapped to that name.
 
 ## SAP setup and safeguards
 
@@ -29,7 +29,7 @@ Price updates stay disabled while `SAP_PRICE_CONFIRMED=false`. Confirm the meani
 - Email/password admin login, Argon2 password hashes, no public signup, and expiring database sessions.
 - Separate Dashboard, Catalog, and Logs pages after administrator login.
 - Shopify authorization-code installation with HMAC and state checks.
-- Encrypted per-store Shopify token storage.
+- Encrypted per-store Shopify access and refresh token storage with automatic token rotation.
 - Saved SAP catalog with item name, SKU, SAP price, and refresh time.
 - Paginated Shopify product-variant list with exact SKU matching and current price.
 - Single-row and multi-select manual sync, `Not found` results for missing Shopify variants, skip when price already matches, rejection of ambiguous duplicate Shopify SKUs, and a persistent log for each attempt.

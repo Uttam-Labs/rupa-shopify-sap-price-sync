@@ -19,7 +19,7 @@ async def sync_one_sku(
     log = SyncLog(shop_domain=shop.shop_domain, sku=sku, status="Failed")
     db.add(log)
     try:
-        matching_variants = [v for v in (variants if variants is not None else await list_variants(shop)) if v["sku"] == sku]
+        matching_variants = [v for v in (variants if variants is not None else await list_variants(shop, db=db)) if v["sku"] == sku]
         if not matching_variants:
             log.status = "Not found"
             log.error_message = "No Shopify variant has this exact SKU."
@@ -43,7 +43,7 @@ async def sync_one_sku(
             log.shopify_new_price = old_price
             db.commit()
             return {"status": "Skipped", "sku": sku, "old_price": str(old_price), "new_price": str(old_price), "message": "Price already matches."}
-        updated = await update_variant_price(shop, variant["product_id"], variant["variant_id"], format(sap_price, "f"))
+        updated = await update_variant_price(shop, variant["product_id"], variant["variant_id"], format(sap_price, "f"), db=db)
         log.status = "Updated"
         log.shopify_new_price = Decimal(str(updated["price"]))
         db.commit()
