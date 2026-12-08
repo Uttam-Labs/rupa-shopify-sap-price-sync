@@ -22,7 +22,7 @@ The app stores a hash of administrator session cookies in PostgreSQL. Shopify ac
 
 Set `SAP_BASE_URL`, `SAP_PRICE_ENDPOINT`, `SAP_AUTH_TYPE` (`basic` or `bearer`), and the corresponding username/password or bearer token values. Configure `SAP_SKU_FIELD`, `SAP_PRICE_FIELD`, and optionally `SAP_NAME_FIELD` to match the OData payload (defaults: `Matnr`, `Rate`, and `Maktx`). The connector accepts common OData JSON shapes (`value`, `d.results`, `results`, or `data`) and follows same-host OData pagination links. The Catalog page refreshes all SAP pages and replaces the saved catalog in PostgreSQL only after a complete successful fetch.
 
-Price updates stay disabled while `SAP_PRICE_CONFIRMED=false`. Confirm the meaning of `Rate`, currency, tax treatment, and `KPEIN` pricing-unit handling with the SAP team first. Only then set it to `true`. The current implementation treats the selected SAP price field as the Shopify price without currency conversion or pricing-unit calculation.
+The agreed pricing rule is to use SAP `Rate` as the per-piece price, in each Shopify store's base currency, excluding tax. Shopify's Admin API accepts the variant price as an amount in the shop currency; this app does not perform currency conversion. Shopify tax calculation and display remain governed by the store's own tax settings, and syncing does not change whether a product is taxable. With this rule confirmed, `SAP_PRICE_CONFIRMED` defaults to `true`; set it to `false` to pause price updates.
 
 ## Features
 
