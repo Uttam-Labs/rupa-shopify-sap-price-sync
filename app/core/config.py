@@ -19,6 +19,11 @@ class Settings:
     database_name: str = os.getenv("DB_NAME", "rupa_price_sync")
     database_user: str = os.getenv("DB_USER", "postgres")
     database_password: str = os.getenv("DB_PASSWORD", "")
+    database_url: str = (
+        os.getenv("DATABASE_URL", "")
+        or os.getenv("POSTGRES_URL", "")
+        or os.getenv("POSTGRES_PRISMA_URL", "")
+    )
 
     shopify_api_key: str = os.getenv("SHOPIFY_API_KEY", "")
     shopify_api_secret: str = os.getenv("SHOPIFY_API_SECRET", "")

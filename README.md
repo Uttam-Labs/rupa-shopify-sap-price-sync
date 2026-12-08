@@ -5,7 +5,7 @@ FastAPI application with Shopify OAuth installation, database-backed administrat
 ## Run locally
 
 1. Copy `.env.example` to `.env` only if you need to recreate the local configuration. Keep `.env` private and out of Git.
-2. Fill in PostgreSQL credentials and a long random `APP_SECRET_KEY`. The same key encrypts stored Shopify access tokens; changing it later makes existing stored tokens unreadable.
+2. Fill in PostgreSQL credentials (`DB_HOST`/`DB_PORT`/`DB_NAME`/`DB_USER`/`DB_PASSWORD`, or `DATABASE_URL`/`POSTGRES_URL`) and a long random `APP_SECRET_KEY`. The same key encrypts stored Shopify access tokens; changing it later makes existing stored tokens unreadable.
 3. Install dependencies: `venv\Scripts\python.exe -m pip install -r requirements.txt`.
 4. Start the app from this directory: `venv\Scripts\python.exe -m uvicorn app.main:app --reload`.
 5. Open `http://127.0.0.1:8000/`. Admin accounts are created separately with `venv\Scripts\python.exe create_admin.py`; there is no public signup.
@@ -16,7 +16,7 @@ The app creates missing tables at startup and leaves existing tables in place. F
 
 The app needs a publicly reachable HTTPS URL for Shopify OAuth. For local development, expose the local server through a trusted HTTPS development tunnel and set `APP_URL` to that tunnel URL. In the Shopify Dev Dashboard, configure App URL as `APP_URL`, and Allowed redirection URL as `APP_URL/shopify/callback`. This standalone FastAPI OAuth implementation uses the authorization-code installation flow; enable the legacy install flow in the app version if the dashboard requires that mode. Request `read_products,write_products`, release the version, then install the app on the store. Keep the Shopify client secret in `.env` only.
 
-The app stores a hash of administrator session cookies in PostgreSQL. Shopify access tokens are encrypted at rest using a key derived from `APP_SECRET_KEY`. Set the production app URL to HTTPS so the browser receives secure, cross-site-compatible session cookies when the app is opened inside Shopify Admin.
+The app stores a hash of administrator session cookies in PostgreSQL. Shopify access tokens are encrypted at rest using a key derived from `APP_SECRET_KEY`. Set the production app URL to HTTPS so the browser receives secure, cross-site-compatible session cookies when the app is opened inside Shopify Admin. Vercel Marketplace Postgres integrations supply a connection URL; set it as `DATABASE_URL` if it is not already mapped to that name.
 
 ## SAP setup and safeguards
 
