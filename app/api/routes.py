@@ -3,7 +3,7 @@ import hmac
 import logging
 import secrets
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -336,12 +336,13 @@ def catalog(request: Request, q: str = "", db: Session = Depends(get_db)):
 
 
 @router.get("/api/catalog/page")
-def catalog_page_api(
+async def catalog_page_api(
     request: Request,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=100, ge=1, le=100),
     q: str = Query(default="", max_length=255),
     match_status: str = Query(default="all", pattern="^(all|found|not_found)$"),
+    needs_update: bool = False,
     shop: str = "",
     db: Session = Depends(get_db),
 ):
@@ -350,7 +351,8 @@ def catalog_page_api(
     if q.strip():
         term = f"%{q.strip()}%"
         query = query.where((SapCatalogItem.sku.ilike(term)) | (SapCatalogItem.item_name.ilike(term)))
-    if match_status != "all":
+    variants_by_sku = None
+    if match_status != "all" or needs_update:
         if not shop:
             raise HTTPException(status_code=400, detail="Select an installed Shopify store to filter by match status.")
         try:
@@ -363,7 +365,31 @@ def catalog_page_api(
             ShopifySkuCache.shop_domain == shop_domain,
             ShopifySkuCache.sku == SapCatalogItem.sku,
         ))
-        query = query.where(has_match if match_status == "found" else ~has_match)
+        if needs_update:
+            installation = db.scalar(select(ShopInstallation).where(ShopInstallation.shop_domain == shop_domain))
+            saved = db.get(ShopPriceSetting, shop_domain)
+            if saved is None:
+                raise HTTPException(status_code=400, detail="Set this store's INR conversion rate in Settings before filtering price mismatches.")
+            variants = await list_variants(installation, db=db)
+            pricing = await get_shop_pricing_settings(installation, db=db)
+            currency = str(pricing.get("currencyCode") or "").upper()
+            if currency not in {"INR", "USD"}:
+                raise HTTPException(status_code=400, detail="Price comparison supports INR and USD stores.")
+            variants_by_sku = {}
+            for variant in variants:
+                variants_by_sku.setdefault(variant.get("sku"), []).append(variant)
+            rate = Decimal(str(saved.inr_to_shop_rate))
+            for row in db.scalars(query.order_by(None)).all():
+                matches = variants_by_sku.get(row.sku, [])
+                row._shopify_price = matches[0]["price"] if len(matches) == 1 else None
+                row._needs_update = bool(matches and len(matches) == 1 and
+                    (row.sap_price * rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) !=
+                    Decimal(str(matches[0]["price"])).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+            all_rows = db.scalars(query.order_by(None)).all()
+            skus_to_update = [row.sku for row in all_rows if getattr(row, "_needs_update", False)]
+            query = query.where(SapCatalogItem.sku.in_(skus_to_update))
+        elif match_status != "all":
+            query = query.where(has_match if match_status == "found" else ~has_match)
 
     total = db.scalar(select(func.count()).select_from(query.order_by(None).subquery())) or 0
     rows = db.scalars(
