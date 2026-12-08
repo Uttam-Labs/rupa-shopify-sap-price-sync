@@ -45,6 +45,7 @@ body{background:#f5f7f6}
       <a href="/dashboard"><span class="nav-icon">▦</span>Dashboard</a>
       <a class="active" href="/catalog" aria-current="page"><span class="nav-icon">▤</span>Catalog</a>
       <a href="/logs"><span class="nav-icon">◷</span>Logs</a>
+      <a href="/settings"><span class="nav-icon">⚙</span>Settings</a>
       <button class="nav-logout" id="logout"><span class="nav-icon">↪</span>Sign out</button>
     </nav>
     <div class="sidebar-foot">SAP → Shopify<br>Manual price synchronization</div>
@@ -57,7 +58,7 @@ body{background:#f5f7f6}
     <main class="main">
 
       <div class="filters"><label class="search"><span>⌕</span><input id="search" placeholder="Search item name or SKU" aria-label="Search SAP catalog"></label><select id="match-filter" aria-label="Filter Shopify matches"><option value="all">All match statuses</option><option value="found">Found in Shopify</option><option value="not_found">Not found in Shopify</option></select><button class="button" id="refresh-sap">↻ &nbsp; Refresh catalog</button><span class="spacer"></span></div>
-        <div class="notice" id="notice"><span class="notice-icon">ⓘ</span><span>SAP Rate is INR per piece, including tax. Sync checks that the Shopify store uses INR and tax-inclusive product pricing.</span></div>
+        <div class="notice" id="notice"><span class="notice-icon">ⓘ</span><span>SAP Rate is INR per piece, including tax. Store currency is detected automatically; configure USD conversion on the Settings page when needed.</span></div>
       <section class="catalog-card">
         <div class="table-head"><span id="table-description">Shopify product price review</span><div class="selection-actions"><span class="selection-count" id="selected-count">0 selected</span><button class="button primary" id="sync-selected" hidden disabled>Sync selected prices</button></div></div>
         <div class="status" id="status" role="status" aria-live="polite">Loading catalog…</div>

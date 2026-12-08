@@ -13,6 +13,7 @@ from app.models import sync_log as _sync_log_model  # noqa: F401
 from app.models import user as _user_model  # noqa: F401
 from app.models import catalog_item as _catalog_item_model  # noqa: F401
 from app.models import shopify_sku_cache as _shopify_sku_cache_model  # noqa: F401
+from app.models import shop_price_setting as _shop_price_setting_model  # noqa: F401
 
 
 @asynccontextmanager

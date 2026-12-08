@@ -22,12 +22,12 @@ The app stores a hash of administrator session cookies in PostgreSQL. Shopify ac
 
 Set `SAP_BASE_URL`, `SAP_PRICE_ENDPOINT`, `SAP_AUTH_TYPE` (`basic` or `bearer`), and the corresponding username/password or bearer token values. Configure `SAP_SKU_FIELD`, `SAP_PRICE_FIELD`, and optionally `SAP_NAME_FIELD` to match the OData payload (defaults: `Matnr`, `Rate`, and `Maktx`). The connector accepts common OData JSON shapes (`value`, `d.results`, `results`, or `data`) and follows same-host OData pagination links. The Catalog page refreshes all SAP pages and replaces the saved catalog in PostgreSQL only after a complete successful fetch.
 
-The confirmed SAP pricing rule is `Rate` in INR per piece, inclusive of applicable taxes. The app sends that amount as the Shopify variant price without currency conversion, tax addition, or unit conversion. Before any price update, it verifies that the selected Shopify store's base currency is INR and its product prices are configured as tax-inclusive; otherwise the update is blocked and logged. Shopify's tax calculation and product taxability remain controlled by the store's existing settings. `SAP_PRICE_CONFIRMED` defaults to `true`; set it to `false` to pause price updates.
+The confirmed SAP pricing rule is `Rate` in INR per piece, inclusive of applicable taxes. The Settings page detects each Shopify store's base currency. INR stores use a fixed 1:1 rate; USD stores require a manually configured USD-per-INR conversion rate, saved per store. USD sync is blocked until a rate is configured. The app also verifies Shopify's tax-inclusive product-price setting before an update; it does not change product taxability. No live FX rate is fetched. `SAP_PRICE_CONFIRMED` defaults to `true`; set it to `false` to pause price updates.
 
 ## Features
 
 - Email/password admin login, Argon2 password hashes, no public signup, and expiring database sessions.
-- Separate Dashboard, Catalog, and Logs pages after administrator login.
+- Separate Dashboard, Catalog, Logs, and per-store currency Settings pages after administrator login.
 - Shopify authorization-code installation with HMAC and state checks.
 - Encrypted per-store Shopify access and refresh token storage with automatic token rotation.
 - Saved SAP catalog with item name, SKU, SAP price, and refresh time.

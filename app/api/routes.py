@@ -3,6 +3,7 @@ import hmac
 import logging
 import secrets
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -18,6 +19,7 @@ from app.models.shop import OAuthState, ShopInstallation
 from app.models.sync_log import SyncLog
 from app.models.catalog_item import SapCatalogItem
 from app.models.shopify_sku_cache import ShopifySkuCache
+from app.models.shop_price_setting import ShopPriceSetting
 from app.services.auth_service import SESSION_COOKIE, authenticate_user, create_session, get_current_user, hash_session_token, set_session_cookie
 from app.services.shopify_service import authorization_url, exchange_code, normalize_shop_domain
 from app.services.sync_service import sync_one_sku
@@ -43,6 +45,11 @@ class SyncInput(BaseModel):
 class BulkSyncInput(BaseModel):
     shop: str = Field(min_length=1, max_length=255)
     skus: list[str] = Field(min_length=1, max_length=250)
+
+
+class ShopPriceSettingInput(BaseModel):
+    shop: str = Field(min_length=1, max_length=255)
+    inr_to_shop_rate: Decimal = Field(gt=0, max_digits=20, decimal_places=10)
 
 
 def require_user(request: Request, db: Session) -> tuple:
@@ -101,6 +108,13 @@ def logs_page(request: Request, db: Session = Depends(get_db)):
     if get_current_user(request, db) is None:
         return RedirectResponse("/login", status_code=303)
     return FileResponse(STATIC / "logs.html")
+
+
+@router.get("/settings", include_in_schema=False)
+def settings_page(request: Request, db: Session = Depends(get_db)):
+    if get_current_user(request, db) is None:
+        return RedirectResponse("/login", status_code=303)
+    return FileResponse(STATIC / "settings.html")
 
 
 @router.get("/login", include_in_schema=False)
@@ -249,6 +263,60 @@ def dashboard_stats(request: Request, db: Session = Depends(get_db)):
         "sap_catalog_configured": bool(settings.sap_base_url and settings.sap_price_endpoint),
         "price_sync_enabled": settings.sap_price_confirmed,
     }
+
+
+@router.get("/api/pricing-settings")
+async def pricing_settings(request: Request, db: Session = Depends(get_db)):
+    require_user(request, db)
+    installations = db.scalars(select(ShopInstallation).order_by(ShopInstallation.shop_domain)).all()
+    response = []
+    for installation in installations:
+        saved = db.get(ShopPriceSetting, installation.shop_domain)
+        try:
+            pricing = await get_shop_pricing_settings(installation, db=db)
+            currency = str(pricing.get("currencyCode") or "").upper()
+            error = None
+        except Exception as exc:
+            currency = ""
+            pricing = {}
+            error = str(exc)
+        response.append({
+            "shop": installation.shop_domain,
+            "currency": currency,
+            "taxes_included": pricing.get("taxesIncluded"),
+            "inr_to_shop_rate": str(saved.inr_to_shop_rate) if saved else ("1" if currency == "INR" else None),
+            "error": error,
+        })
+    return {"sap_currency": "INR", "items": response}
+
+
+@router.put("/api/pricing-settings")
+async def update_pricing_setting(payload: ShopPriceSettingInput, request: Request, db: Session = Depends(get_db)):
+    require_csrf(request, db)
+    try:
+        shop_domain = normalize_shop_domain(payload.shop)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    installation = db.scalar(select(ShopInstallation).where(ShopInstallation.shop_domain == shop_domain))
+    if installation is None:
+        raise HTTPException(status_code=404, detail="This Shopify store is not installed.")
+    try:
+        pricing = await get_shop_pricing_settings(installation, db=db)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Could not read Shopify currency settings: {exc}") from exc
+    currency = str(pricing.get("currencyCode") or "").upper()
+    if currency not in {"INR", "USD"}:
+        raise HTTPException(status_code=422, detail=f"Settings currently support INR and USD stores, not {currency or 'unknown currency'}.")
+    if currency == "INR" and payload.inr_to_shop_rate != Decimal("1"):
+        raise HTTPException(status_code=422, detail="For an INR Shopify store, the INR conversion rate must be 1.")
+    setting = db.get(ShopPriceSetting, shop_domain)
+    if setting is None:
+        setting = ShopPriceSetting(shop_domain=shop_domain, inr_to_shop_rate=payload.inr_to_shop_rate)
+        db.add(setting)
+    else:
+        setting.inr_to_shop_rate = payload.inr_to_shop_rate
+    db.commit()
+    return {"shop": shop_domain, "currency": currency, "inr_to_shop_rate": str(setting.inr_to_shop_rate), "saved": True}
 
 
 @router.get("/api/catalog")
