@@ -199,10 +199,10 @@ async def list_variants(shop: ShopInstallation, db: Session | None = None) -> li
 
 
 async def get_shop_pricing_settings(shop: ShopInstallation, db: Session | None = None) -> dict:
-    data = await graphql(shop, "query ShopPricingSettings { shop { currencyCode taxesIncluded } }", db=db)
+    data = await graphql(shop, "query ShopPricingSettings { shop { currencyCode } }", db=db)
     result = data.get("shop") or {}
-    if not result.get("currencyCode") or "taxesIncluded" not in result:
-        raise RuntimeError("Shopify did not return the store currency and tax-inclusive pricing settings.")
+    if not result.get("currencyCode"):
+        raise RuntimeError("Shopify did not return the store currency.")
     return result
 
 
