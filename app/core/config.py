@@ -58,7 +58,7 @@ class Settings:
     sap_price_field: str = os.getenv("SAP_PRICE_FIELD", "Rate")
     sap_name_field: str = os.getenv("SAP_NAME_FIELD", "Maktx")
     # SAP Rate is confirmed as INR per piece, inclusive of applicable taxes.
-    # USD stores need a per-store INR-to-USD rate; Shopify tax settings are left unchanged.
+    # SAP numeric prices are written as-is in each Shopify store currency; no conversion is applied.
     sap_price_confirmed: bool = os.getenv("SAP_PRICE_CONFIRMED", "true").strip().lower() == "true"
 
 
