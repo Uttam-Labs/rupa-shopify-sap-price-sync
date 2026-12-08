@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -24,6 +25,7 @@ from app.services.shopify_service import list_variants
 from app.services.token_crypto import encrypt_token
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 STATIC = Path(__file__).resolve().parents[1] / "static"
 
 
@@ -59,10 +61,13 @@ def require_csrf(request: Request, db: Session) -> tuple:
 
 def shopify_callback_hmac(params) -> str:
     """Compute Shopify OAuth callback HMAC from every query field except hmac."""
+    # Match Shopify's authorization-code example: one value per query key,
+    # sorted by key, with values URL-decoded by the framework.
+    values = dict(params.items())
+    values.pop("hmac", None)
     canonical = "&".join(
         f"{key}={value}"
-        for key, value in sorted(params.multi_items())
-        if key != "hmac"
+        for key, value in sorted(values.items())
     )
     return hmac.new(
         settings.shopify_api_secret.encode("utf-8"),
@@ -158,6 +163,11 @@ async def shopify_callback(request: Request, db: Session = Depends(get_db)):
     supplied_hmac = request.query_params.get("hmac", "")
     expected_hmac = shopify_callback_hmac(request.query_params)
     if not supplied_hmac or not hmac.compare_digest(supplied_hmac, expected_hmac):
+        logger.warning(
+            "Shopify OAuth callback HMAC rejected; secret_configured=%s, query_keys=%s",
+            bool(settings.shopify_api_secret),
+            ",".join(sorted(request.query_params.keys())),
+        )
         raise HTTPException(status_code=401, detail="Shopify callback signature is invalid.")
     try:
         shop_domain = normalize_shop_domain(request.query_params.get("shop", ""))
