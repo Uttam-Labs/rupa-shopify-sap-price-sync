@@ -10,6 +10,32 @@
 </style><style>
 .nav-logout{height:42px;width:100%;padding:0 13px;border:0;border-radius:9px;background:transparent;display:flex;align-items:center;gap:12px;color:#637169;font-family:inherit;font-size:14px;font-weight:600;cursor:pointer;text-align:left}.nav-logout:hover{background:#fff1ef;color:#a33425}.top-profile{display:flex;align-items:center;gap:10px}.profile-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#e9f4ed;color:#16784d;font-size:13px;font-weight:750}.user-name{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#3f5147;font-size:13px;font-weight:600}.sidebar-foot{padding-bottom:14px}.sidebar-foot .nav-logout{margin-top:12px}.spinner{width:15px;height:15px;border:2px solid #ffffff75;border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite;display:inline-block;vertical-align:-3px;margin-right:7px}@keyframes spin{to{transform:rotate(360deg)}}[hidden]{display:none!important}
 </style>
+<style>
+:root{--chrome:#183b2c;--chrome-border:#2b5140;--chrome-text:#e6f0e9;--chrome-active:#285b40}
+html,body{height:100%;overflow:hidden}
+body{background:#f5f7f6}
+.app{height:100vh;min-height:0;overflow:hidden}
+.sidebar{height:100vh;min-height:0;overflow-y:auto;background:var(--chrome);border-color:var(--chrome-border);color:var(--chrome-text)}
+.brand{color:#f3faf5}.brand-mark{background:#d8efe1;color:#176e45}
+.nav a,.nav-logout{color:#d3e2d8}
+.nav a:hover,.nav-logout:hover{background:rgba(255,255,255,.10);color:#fff}
+.nav a.active{background:var(--chrome-active);color:#fff;box-shadow:inset 3px 0 #71d39b}
+.sidebar-foot{border-color:var(--chrome-border);color:#a9c0b1}
+.workspace{height:100vh;min-height:0;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+.topbar,.top{flex:0 0 70px;height:70px;background:var(--chrome);border-color:var(--chrome-border);color:var(--chrome-text)}
+.store-caption{color:#b9cfc0}.store-name,.user-name{color:#f0f6f2}.profile-icon{background:#d8efe1;color:#176e45}
+.main,.wrap{flex:1 1 auto;min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain}
+.main,.wrap{max-width:none;margin:0;width:100%}
+@media(max-width:680px){
+ .app{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+ .sidebar{height:auto;max-height:112px;overflow:hidden;padding:10px 13px;gap:8px;border-right:0;border-bottom:1px solid var(--chrome-border)}
+ .brand{padding:0 4px}.brand-mark{width:32px;height:32px}.nav{display:flex;gap:4px;overflow-x:auto}
+ .nav a{height:36px;padding:0 10px;font-size:12px;white-space:nowrap}.nav-logout{width:auto;min-width:max-content;height:36px;padding:0 10px;margin:0;font-size:12px;white-space:nowrap}
+ .nav-icon{display:none}.sidebar-foot{display:none}.workspace{height:100%;min-height:0}.topbar,.top{flex-basis:58px;height:58px;padding:0 14px}
+ .main,.wrap{padding:18px 13px}.user-name{max-width:140px;font-size:11px}.profile-icon{width:30px;height:30px}
+}
+.product-link{display:inline-flex;align-items:center;gap:5px;color:#16784d;font-size:12px;font-weight:650;text-decoration:none;white-space:nowrap}.product-link:hover{text-decoration:underline}
+</style>
 </head>
 <body>
 <div class="app">
@@ -29,13 +55,13 @@
       <div class="top-profile"><span class="profile-icon" id="profile-icon">U</span><span class="user-name" id="user-email"></span></div>
     </header>
     <main class="main">
-      <section class="page-head"><div><p class="eyebrow">Product operations</p><h1>SAP catalog</h1><p>Review SAP prices, find matching Shopify variants, and sync selected items.</p></div><button class="button" id="refresh-sap">↻ &nbsp; Refresh catalog</button></section>
-      <div class="filters"><label class="search"><span>⌕</span><input id="search" placeholder="Search item name or SKU" aria-label="Search SAP catalog"></label><select id="match-filter" aria-label="Filter Shopify matches"><option value="all">All match statuses</option><option value="found">Found in Shopify</option><option value="not_found">Not found in Shopify</option></select><span class="spacer"></span></div>
+
+      <div class="filters"><label class="search"><span>⌕</span><input id="search" placeholder="Search item name or SKU" aria-label="Search SAP catalog"></label><select id="match-filter" aria-label="Filter Shopify matches"><option value="all">All match statuses</option><option value="found">Found in Shopify</option><option value="not_found">Not found in Shopify</option></select><button class="button" id="refresh-sap">↻ &nbsp; Refresh catalog</button><span class="spacer"></span></div>
       <div class="notice" id="notice"><span class="notice-icon">ⓘ</span><span>Catalog results are loaded 100 items per page. Shopify matching uses an exact SKU match.</span></div>
       <section class="catalog-card">
         <div class="table-head"><span id="table-description">Shopify product price review</span><div class="selection-actions"><span class="selection-count" id="selected-count">0 selected</span><button class="button primary" id="sync-selected" hidden disabled>Sync selected prices</button></div></div>
         <div class="status" id="status" role="status" aria-live="polite">Loading catalog…</div>
-        <div class="table-wrap"><table><thead><tr><th><input class="check" id="select-all" type="checkbox" aria-label="Select all items on this page"></th><th>SAP item</th><th>SKU</th><th>SAP price</th><th>Shopify price</th><th>Shopify match</th><th>Action</th></tr></thead><tbody id="rows"><tr><td colspan="7" class="empty">Loading catalog…</td></tr></tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th><input class="check" id="select-all" type="checkbox" aria-label="Select all items on this page"></th><th>SAP item</th><th>SKU</th><th>SAP price</th><th>Shopify price</th><th>Shopify match</th><th>Action</th><th>Shopify product</th></tr></thead><tbody id="rows"><tr><td colspan="8" class="empty">Loading catalog…</td></tr></tbody></table></div>
         <div class="footer"><span id="count">0 items</span><div class="pagination"><button id="previous-page" disabled>Previous</button><span class="pagination-label" id="page-label">Page 1 of 1</span><button id="next-page" disabled>Next</button></div></div>
       </section>
     </main>
@@ -59,7 +85,7 @@ function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 function toast(message,type='success'){const stack=$('#toast-stack'),item=document.createElement('div');item.className=`toast ${type==='error'?'error':type==='warning'?'warning':''}`;item.setAttribute('role',type==='error'?'alert':'status');const close=document.createElement('button');close.type='button';close.setAttribute('aria-label','Dismiss notification');close.textContent='×';close.onclick=()=>item.remove();item.append(close,document.createTextNode(message));stack.append(item);setTimeout(()=>item.remove(),7000)}
 function setStatus(message,isError=false){status.textContent=message;status.classList.toggle('error',isError)}
 function variantsFor(sku){return shopifyVariants.filter(v=>v.sku===sku)}
-function render(){const shown=catalogItems;$('#rows').innerHTML=shown.length?shown.map((x,i)=>{const matches=variantsFor(x.sku),match=matches.length===1?'<span class="tag matched">● Found</span>':matches.length>1?'<span class="tag notfound">Duplicate SKU</span>':'<span class="tag notfound">Not found</span>',shopPrice=matches.length===1?esc(matches[0].price):'—';return `<tr><td><input class="check item-check" type="checkbox" data-index="${i}" ${selected.has(x.sku)?'checked':''}></td><td class="item-name">${esc(x.item_name)}</td><td class="sku">${esc(x.sku)}</td><td class="price">${esc(x.sap_price)}</td><td class="price">${shopPrice}</td><td>${match}</td><td><button class="row-sync" data-index="${i}" ${shops.length&&priceSyncEnabled&&matches.length===1?'':'disabled'} title="${!priceSyncEnabled?'Paused until SAP pricing details are confirmed':matches.length!==1?'A unique Shopify SKU match is required':'Review this item'}">Sync price</button></td></tr>`}).join(''):'<tr><td colspan="7" class="empty">No items match this search or filter.</td></tr>';const first=catalogTotal?((catalogPage-1)*pageSize)+1:0,last=Math.min(catalogPage*pageSize,catalogTotal);$('#count').textContent=`Showing ${first}–${last} of ${catalogTotal} items`;
+function render(){const shown=catalogItems;$('#rows').innerHTML=shown.length?shown.map((x,i)=>{const matches=variantsFor(x.sku),match=matches.length===1?'<span class="tag matched">● Found</span>':matches.length>1?'<span class="tag notfound">Duplicate SKU</span>':'<span class="tag notfound">Not found</span>',shopPrice=matches.length===1?esc(matches[0].price):'—',productId=matches.length===1?String(matches[0].product_id||'').split('/').pop():'',productUrl=productId?`https://${encodeURIComponent($('#shop').value)}/admin/products/${encodeURIComponent(productId)}`:'';return `<tr><td><input class="check item-check" type="checkbox" data-index="${i}" ${selected.has(x.sku)?'checked':''}></td><td class="item-name">${esc(x.item_name)}</td><td class="sku">${esc(x.sku)}</td><td class="price">${esc(x.sap_price)}</td><td class="price">${shopPrice}</td><td>${match}</td><td><button class="row-sync" data-index="${i}" ${shops.length&&priceSyncEnabled&&matches.length===1?'':'disabled'} title="${!priceSyncEnabled?'Paused until SAP pricing details are confirmed':matches.length!==1?'A unique Shopify SKU match is required':'Review this item'}">Sync price</button></td><td>${productUrl?`<a class="product-link" href="${esc(productUrl)}" target="_blank" rel="noopener noreferrer">Open product ↗</a>`:'—'}</td></tr>`}).join(''):'<tr><td colspan="8" class="empty">No items match this search or filter.</td></tr>';const first=catalogTotal?((catalogPage-1)*pageSize)+1:0,last=Math.min(catalogPage*pageSize,catalogTotal);$('#count').textContent=`Showing ${first}–${last} of ${catalogTotal} items`;
   $('#selected-count').textContent=`${selected.size} selected`;$('#sync-selected').hidden=selected.size<2;$('#sync-selected').disabled=selected.size<2||!shops.length||!priceSyncEnabled;$('#select-all').checked=shown.length>0&&shown.every(x=>selected.has(x.sku));$('#previous-page').disabled=catalogPage<=1;$('#next-page').disabled=catalogPage>=catalogPageCount;$('#page-label').textContent=`Page ${catalogPage} of ${catalogPageCount}`;
 document.querySelectorAll('.item-check').forEach(el=>el.addEventListener('change',()=>{const item=shown[Number(el.dataset.index)];el.checked?selected.add(item.sku):selected.delete(item.sku);render()}));document.querySelectorAll('.row-sync').forEach(el=>el.addEventListener('click',()=>openSyncReview([shown[Number(el.dataset.index)].sku])))}
 function pageUrl(){const params=new URLSearchParams({page:String(catalogPage),page_size:String(pageSize),q:$('#search').value.trim(),match_status:$('#match-filter').value});if($('#shop').value)params.set('shop',$('#shop').value);return '/api/catalog/page?'+params.toString()}
