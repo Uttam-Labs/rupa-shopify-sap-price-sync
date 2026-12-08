@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+httpx
+python-dotenv
+sqlalchemy
+psycopg[binary]
+pwdlib[argon2]
+cryptography
