@@ -28,6 +28,14 @@ app = FastAPI(
 app.include_router(router)
 
 
+@app.middleware("http")
+async def prevent_private_page_caching(request, call_next):
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    return response
+
+
 @app.get("/health")
 def health_check():
     return {"status": "healthy"}

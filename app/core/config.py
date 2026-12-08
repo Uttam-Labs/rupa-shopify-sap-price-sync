@@ -6,13 +6,32 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+def _public_app_url() -> str:
+    configured_url = os.getenv("APP_URL", "").strip().rstrip("/")
+    vercel_domain = (
+        os.getenv("VERCEL_PROJECT_PRODUCTION_URL", "").strip()
+        or os.getenv("VERCEL_URL", "").strip()
+    )
+
+    # A missing or accidentally local APP_URL must never send production Shopify
+    # OAuth callbacks to the developer's machine.
+    if vercel_domain and (
+        not configured_url
+        or configured_url.startswith("http://")
+        or "localhost" in configured_url
+        or "127.0.0.1" in configured_url
+    ):
+        return f"https://{vercel_domain.removeprefix('https://').removeprefix('http://').rstrip('/')}"
+    return configured_url or "http://127.0.0.1:8000"
+
+
 @dataclass(frozen=True)
 class Settings:
     app_name: str = os.getenv("APP_NAME", "RUPA SAP Shopify Price Sync")
     app_version: str = os.getenv("APP_VERSION", "0.1.0")
     debug: bool = os.getenv("DEBUG", "false").strip().lower() == "true"
     app_secret_key: str = os.getenv("APP_SECRET_KEY", "")
-    app_url: str = os.getenv("APP_URL", "http://127.0.0.1:8000").rstrip("/")
+    app_url: str = _public_app_url()
 
     database_host: str = os.getenv("DB_HOST", "localhost")
     database_port: int = int(os.getenv("DB_PORT", "5433"))
