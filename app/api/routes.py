@@ -5,10 +5,10 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, exists, func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -17,6 +17,7 @@ from app.models.session import LoginSession
 from app.models.shop import OAuthState, ShopInstallation
 from app.models.sync_log import SyncLog
 from app.models.catalog_item import SapCatalogItem
+from app.models.shopify_sku_cache import ShopifySkuCache
 from app.services.auth_service import SESSION_COOKIE, authenticate_user, create_session, get_current_user, hash_session_token, set_session_cookie
 from app.services.shopify_service import authorization_url, exchange_code, normalize_shop_domain
 from app.services.sync_service import sync_one_sku
@@ -266,6 +267,54 @@ def catalog(request: Request, q: str = "", db: Session = Depends(get_db)):
     } for row in rows]
 
 
+@router.get("/api/catalog/page")
+def catalog_page_api(
+    request: Request,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=100, ge=1, le=100),
+    q: str = Query(default="", max_length=255),
+    match_status: str = Query(default="all", pattern="^(all|found|not_found)$"),
+    shop: str = "",
+    db: Session = Depends(get_db),
+):
+    require_user(request, db)
+    query = select(SapCatalogItem)
+    if q.strip():
+        term = f"%{q.strip()}%"
+        query = query.where((SapCatalogItem.sku.ilike(term)) | (SapCatalogItem.item_name.ilike(term)))
+    if match_status != "all":
+        if not shop:
+            raise HTTPException(status_code=400, detail="Select an installed Shopify store to filter by match status.")
+        try:
+            shop_domain = normalize_shop_domain(shop)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if db.scalar(select(ShopInstallation.id).where(ShopInstallation.shop_domain == shop_domain)) is None:
+            raise HTTPException(status_code=404, detail="This Shopify store is not installed.")
+        has_match = exists(select(1).where(
+            ShopifySkuCache.shop_domain == shop_domain,
+            ShopifySkuCache.sku == SapCatalogItem.sku,
+        ))
+        query = query.where(has_match if match_status == "found" else ~has_match)
+
+    total = db.scalar(select(func.count()).select_from(query.order_by(None).subquery())) or 0
+    rows = db.scalars(
+        query.order_by(SapCatalogItem.sku).offset((page - 1) * page_size).limit(page_size)
+    ).all()
+    return {
+        "items": [{
+            "sku": row.sku,
+            "item_name": row.item_name,
+            "sap_price": str(row.sap_price),
+            "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+        } for row in rows],
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "page_count": (total + page_size - 1) // page_size,
+    }
+
+
 @router.post("/api/catalog/refresh")
 async def refresh_catalog(request: Request, db: Session = Depends(get_db)):
     require_csrf(request, db)
@@ -296,7 +345,12 @@ async def products(shop: str, request: Request, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="This Shopify store is not installed.")
     from app.services.shopify_service import list_variants
     try:
-        return await list_variants(installation, db=db)
+        variants = await list_variants(installation, db=db)
+        skus = sorted({str(item.get("sku") or "").strip() for item in variants if str(item.get("sku") or "").strip()})
+        db.execute(delete(ShopifySkuCache).where(ShopifySkuCache.shop_domain == shop_domain))
+        db.add_all([ShopifySkuCache(shop_domain=shop_domain, sku=sku) for sku in skus])
+        db.commit()
+        return variants
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Could not load Shopify products: {exc}") from exc
 

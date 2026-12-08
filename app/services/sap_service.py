@@ -39,8 +39,16 @@ def _next_link(payload):
 def _endpoint_url() -> str:
     if not settings.sap_base_url or not settings.sap_price_endpoint:
         raise RuntimeError("SAP_BASE_URL and SAP_PRICE_ENDPOINT must be configured first.")
+    base = settings.sap_base_url.strip().rstrip("/")
+    parsed_base = urlparse(base)
+    if parsed_base.scheme not in {"http", "https"} or not parsed_base.netloc:
+        raise RuntimeError("SAP_BASE_URL must be a full URL with a host, such as http://182.75.250.216:8000.")
     endpoint = settings.sap_price_endpoint
-    return endpoint if endpoint.lower().startswith(("http://", "https://")) else urljoin(settings.sap_base_url.rstrip("/") + "/", endpoint.lstrip("/"))
+    url = endpoint if endpoint.lower().startswith(("http://", "https://")) else urljoin(base + "/", endpoint.lstrip("/"))
+    parsed_url = urlparse(url)
+    if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
+        raise RuntimeError("SAP_PRICE_ENDPOINT must be a valid absolute URL or a path relative to SAP_BASE_URL.")
+    return url
 
 
 async def fetch_sap_catalog() -> list[dict]:
