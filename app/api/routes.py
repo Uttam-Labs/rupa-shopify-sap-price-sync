@@ -22,7 +22,7 @@ from app.services.auth_service import SESSION_COOKIE, authenticate_user, create_
 from app.services.shopify_service import authorization_url, exchange_code, normalize_shop_domain
 from app.services.sync_service import sync_one_sku
 from app.services.sap_service import fetch_sap_catalog
-from app.services.shopify_service import list_variants
+from app.services.shopify_service import get_shop_pricing_settings, list_variants
 from app.services.token_crypto import encrypt_token
 
 router = APIRouter()
@@ -410,6 +410,11 @@ async def manual_bulk_sync(payload: BulkSyncInput, request: Request, db: Session
         db.commit()
         return {"results": failed}
 
+    try:
+        shop_pricing = await get_shop_pricing_settings(installation, db=db)
+    except Exception as exc:
+        shop_pricing = {"_error": str(exc)}
+
     results = []
     for sku in skus:
         item = catalog_items.get(sku)
@@ -420,7 +425,7 @@ async def manual_bulk_sync(payload: BulkSyncInput, request: Request, db: Session
             results.append({"sku": sku, "status": "Not found", "message": message})
             continue
         try:
-            results.append(await sync_one_sku(db, installation, sku, sap_price=item.sap_price, variants=variants))
+            results.append(await sync_one_sku(db, installation, sku, sap_price=item.sap_price, variants=variants, shop_pricing=shop_pricing))
         except Exception as exc:
             results.append({"sku": sku, "status": "Failed", "sap_price": str(item.sap_price), "message": str(exc)})
     return {"results": results}

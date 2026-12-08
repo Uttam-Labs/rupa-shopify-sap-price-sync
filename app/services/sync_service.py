@@ -6,7 +6,7 @@ from app.core.config import settings
 from app.models.shop import ShopInstallation
 from app.models.sync_log import SyncLog
 from app.services.sap_service import fetch_price_for_sku
-from app.services.shopify_service import list_variants, update_variant_price
+from app.services.shopify_service import get_shop_pricing_settings, list_variants, update_variant_price
 
 
 async def sync_one_sku(
@@ -15,6 +15,7 @@ async def sync_one_sku(
     sku: str,
     sap_price: Decimal | None = None,
     variants: list[dict] | None = None,
+    shop_pricing: dict | None = None,
 ) -> dict:
     log = SyncLog(shop_domain=shop.shop_domain, sku=sku, status="Failed")
     db.add(log)
@@ -31,7 +32,15 @@ async def sync_one_sku(
             db.commit()
             raise ValueError(log.error_message)
         if not settings.sap_price_confirmed:
-            raise RuntimeError("Price sync is disabled until SAP Rate, currency, tax and KPEIN pricing-unit meaning are confirmed. Set SAP_PRICE_CONFIRMED=true only after confirmation.")
+            raise RuntimeError("Price sync is paused. Confirmed SAP pricing is INR, tax-inclusive, per piece; set SAP_PRICE_CONFIRMED=true to enable it.")
+        if shop_pricing is not None and shop_pricing.get("_error"):
+            raise RuntimeError(f"Could not verify Shopify currency and tax settings: {shop_pricing['_error']}")
+        pricing = shop_pricing if shop_pricing is not None else await get_shop_pricing_settings(shop, db=db)
+        currency = str(pricing.get("currencyCode") or "").upper()
+        if currency != "INR":
+            raise RuntimeError(f"SAP Rate is in INR, but this Shopify store's base currency is {currency or 'unknown'}. Sync was not attempted.")
+        if pricing.get("taxesIncluded") is not True:
+            raise RuntimeError("SAP Rate includes tax, but this Shopify store is not configured for tax-inclusive product prices. Enable tax-inclusive pricing in Shopify settings before syncing.")
         if sap_price is None:
             sap_price = await fetch_price_for_sku(sku)
         log.sap_price = sap_price

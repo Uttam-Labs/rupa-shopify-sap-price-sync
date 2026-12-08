@@ -57,9 +57,9 @@ class Settings:
     sap_sku_field: str = os.getenv("SAP_SKU_FIELD", "Matnr")
     sap_price_field: str = os.getenv("SAP_PRICE_FIELD", "Rate")
     sap_name_field: str = os.getenv("SAP_NAME_FIELD", "Maktx")
-    # The integration's agreed pricing rule is SAP Rate per piece, treated as
-    # an ex-tax amount in each Shopify store's base currency. Shopify applies
-    # its own tax settings at checkout; this flag does not change product taxability.
+    # SAP Rate is confirmed as INR per piece, inclusive of applicable taxes.
+    # Sync validates each Shopify store's currency and tax-inclusive pricing setting;
+    # it does not convert currency or change product taxability.
     sap_price_confirmed: bool = os.getenv("SAP_PRICE_CONFIRMED", "true").strip().lower() == "true"
 
 
