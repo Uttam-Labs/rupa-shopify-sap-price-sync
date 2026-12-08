@@ -36,11 +36,15 @@ def _next_link(payload):
     return None
 
 
-async def fetch_price_for_sku(sku: str) -> Decimal:
+def _endpoint_url() -> str:
     if not settings.sap_base_url or not settings.sap_price_endpoint:
         raise RuntimeError("SAP_BASE_URL and SAP_PRICE_ENDPOINT must be configured first.")
     endpoint = settings.sap_price_endpoint
-    url = endpoint if endpoint.lower().startswith(("http://", "https://")) else urljoin(settings.sap_base_url.rstrip("/") + "/", endpoint.lstrip("/"))
+    return endpoint if endpoint.lower().startswith(("http://", "https://")) else urljoin(settings.sap_base_url.rstrip("/") + "/", endpoint.lstrip("/"))
+
+
+async def fetch_sap_catalog() -> list[dict]:
+    url = _endpoint_url()
     auth = (settings.sap_username, settings.sap_password) if settings.sap_auth_type == "basic" and settings.sap_username else None
     headers = {"Accept": "application/json"}
     if settings.sap_auth_type == "bearer" and settings.sap_password:
@@ -51,7 +55,11 @@ async def fetch_price_for_sku(sku: str) -> Decimal:
     records = []
     async with httpx.AsyncClient(timeout=60, follow_redirects=True) as client:
         next_url = url
+        page_count = 0
         while next_url:
+            page_count += 1
+            if page_count > 1000:
+                raise ValueError("SAP catalog exceeded the 1,000-page safety limit.")
             response = await client.get(next_url, auth=auth, headers=headers)
             response.raise_for_status()
             payload = response.json()
@@ -62,18 +70,30 @@ async def fetch_price_for_sku(sku: str) -> Decimal:
                 next_origin = urlparse(next_url)
                 if (next_origin.scheme, next_origin.netloc) != (initial_origin.scheme, initial_origin.netloc):
                     raise ValueError("SAP OData nextLink pointed to a different host; pagination was stopped.")
-    matches = [row for row in records if str(row.get(settings.sap_sku_field, "")).strip() == sku]
+
+    by_sku: dict[str, dict] = {}
+    for row in records:
+        sku = str(row.get(settings.sap_sku_field, "") or "").strip()
+        if not sku:
+            continue
+        raw = row.get(settings.sap_price_field)
+        try:
+            price = Decimal(str(raw).strip())
+        except (InvalidOperation, AttributeError):
+            raise ValueError(f"SAP price for SKU {sku} is not a valid decimal.") from None
+        if not price.is_finite() or price < 0:
+            raise ValueError(f"SAP price for SKU {sku} must be a finite, non-negative number.")
+        item_name = str(row.get(settings.sap_name_field, "") or sku).strip() or sku
+        item = {"sku": sku, "item_name": item_name[:512], "sap_price": price}
+        previous = by_sku.get(sku)
+        if previous and previous["sap_price"] != price:
+            raise ValueError(f"SAP returned conflicting prices for SKU {sku}.")
+        by_sku[sku] = item
+    return list(by_sku.values())
+
+
+async def fetch_price_for_sku(sku: str) -> Decimal:
+    matches = [item for item in await fetch_sap_catalog() if item["sku"] == sku]
     if not matches:
         raise LookupError(f"SKU {sku} was not found in SAP.")
-    values = {str(row.get(settings.sap_price_field, "")).strip() for row in matches}
-    if len(values) > 1:
-        raise ValueError(f"SAP returned conflicting prices for SKU {sku}.")
-    raw = next(iter(values))
-    try:
-        # Do not guess locale-specific comma semantics for a financial value.
-        price = Decimal(raw)
-    except (InvalidOperation, AttributeError):
-        raise ValueError(f"SAP price for SKU {sku} is not a valid decimal.") from None
-    if not price.is_finite() or price < 0:
-        raise ValueError(f"SAP price for SKU {sku} must be a finite, non-negative number.")
-    return price
+    return matches[0]["sap_price"]

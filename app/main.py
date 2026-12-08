@@ -9,6 +9,7 @@ from app.models import session as _session_model  # noqa: F401
 from app.models import shop as _shop_model  # noqa: F401
 from app.models import sync_log as _sync_log_model  # noqa: F401
 from app.models import user as _user_model  # noqa: F401
+from app.models import catalog_item as _catalog_item_model  # noqa: F401
 
 
 @asynccontextmanager

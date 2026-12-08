@@ -1,6 +1,6 @@
 # RUPA SAP → Shopify Price Sync
 
-FastAPI application with Shopify OAuth installation, database-backed administrator login, Shopify variant listing, manual single-SKU price sync, and sync history.
+FastAPI application with Shopify OAuth installation, database-backed administrator login, a SAP catalog cache, single and bulk Shopify price sync, and sync history.
 
 ## Run locally
 
@@ -20,17 +20,19 @@ The app stores a hash of administrator session cookies in PostgreSQL. Shopify ac
 
 ## SAP setup and safeguards
 
-Set `SAP_BASE_URL`, `SAP_PRICE_ENDPOINT`, `SAP_AUTH_TYPE` (`basic` or `bearer`), and the corresponding username/password or bearer token values. Configure `SAP_SKU_FIELD` and `SAP_PRICE_FIELD` to match the OData payload (defaults: `Matnr` and `Rate`). The connector accepts common OData JSON shapes (`value`, `d.results`, `results`, or `data`).
+Set `SAP_BASE_URL`, `SAP_PRICE_ENDPOINT`, `SAP_AUTH_TYPE` (`basic` or `bearer`), and the corresponding username/password or bearer token values. Configure `SAP_SKU_FIELD`, `SAP_PRICE_FIELD`, and optionally `SAP_NAME_FIELD` to match the OData payload (defaults: `Matnr`, `Rate`, and `ItemName`). The connector accepts common OData JSON shapes (`value`, `d.results`, `results`, or `data`) and follows same-host OData pagination links. The Catalog page refreshes all SAP pages and replaces the saved catalog in PostgreSQL only after a complete successful fetch.
 
 Price updates stay disabled while `SAP_PRICE_CONFIRMED=false`. Confirm the meaning of `Rate`, currency, tax treatment, and `KPEIN` pricing-unit handling with the SAP team first. Only then set it to `true`. The current implementation treats the selected SAP price field as the Shopify price without currency conversion or pricing-unit calculation.
 
 ## Features
 
 - Email/password admin login, Argon2 password hashes, no public signup, and expiring database sessions.
+- Separate Dashboard, Catalog, and Logs pages after administrator login.
 - Shopify authorization-code installation with HMAC and state checks.
 - Encrypted per-store Shopify token storage.
-- Paginated Shopify product-variant list with SKU and current price.
-- Manual sync action for one exact SKU, skip when price already matches, reject ambiguous duplicate Shopify SKUs, and retain success/failure logs.
+- Saved SAP catalog with item name, SKU, SAP price, and refresh time.
+- Paginated Shopify product-variant list with exact SKU matching and current price.
+- Single-row and multi-select manual sync, `Not found` results for missing Shopify variants, skip when price already matches, rejection of ambiguous duplicate Shopify SKUs, and a persistent log for each attempt.
 - `GET /health` and FastAPI API docs at `/docs`.
 
 ## Operational notes

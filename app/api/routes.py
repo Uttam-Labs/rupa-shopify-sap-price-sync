@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -15,9 +15,12 @@ from app.database.connection import get_db
 from app.models.session import LoginSession
 from app.models.shop import OAuthState, ShopInstallation
 from app.models.sync_log import SyncLog
+from app.models.catalog_item import SapCatalogItem
 from app.services.auth_service import SESSION_COOKIE, authenticate_user, create_session, get_current_user, hash_session_token, set_session_cookie
 from app.services.shopify_service import authorization_url, exchange_code, normalize_shop_domain
 from app.services.sync_service import sync_one_sku
+from app.services.sap_service import fetch_sap_catalog
+from app.services.shopify_service import list_variants
 from app.services.token_crypto import encrypt_token
 
 router = APIRouter()
@@ -32,6 +35,11 @@ class LoginInput(BaseModel):
 class SyncInput(BaseModel):
     shop: str = Field(min_length=1, max_length=255)
     sku: str = Field(min_length=1, max_length=255)
+
+
+class BulkSyncInput(BaseModel):
+    shop: str = Field(min_length=1, max_length=255)
+    skus: list[str] = Field(min_length=1, max_length=250)
 
 
 def require_user(request: Request, db: Session) -> tuple:
@@ -52,6 +60,27 @@ def require_csrf(request: Request, db: Session) -> tuple:
 @router.get("/", include_in_schema=False)
 def home(request: Request, db: Session = Depends(get_db)):
     return FileResponse(STATIC / ("dashboard.html" if get_current_user(request, db) else "login.html"))
+
+
+@router.get("/dashboard", include_in_schema=False)
+def dashboard_page(request: Request, db: Session = Depends(get_db)):
+    if get_current_user(request, db) is None:
+        return RedirectResponse("/login", status_code=303)
+    return FileResponse(STATIC / "dashboard.html")
+
+
+@router.get("/catalog", include_in_schema=False)
+def catalog_page(request: Request, db: Session = Depends(get_db)):
+    if get_current_user(request, db) is None:
+        return RedirectResponse("/login", status_code=303)
+    return FileResponse(STATIC / "catalog.html")
+
+
+@router.get("/logs", include_in_schema=False)
+def logs_page(request: Request, db: Session = Depends(get_db)):
+    if get_current_user(request, db) is None:
+        return RedirectResponse("/login", status_code=303)
+    return FileResponse(STATIC / "logs.html")
 
 
 @router.get("/login", include_in_schema=False)
@@ -92,6 +121,8 @@ def who_am_i(request: Request, db: Session = Depends(get_db)):
 def install_shopify(shop: str, db: Session = Depends(get_db)):
     if not settings.shopify_api_key or not settings.shopify_api_secret:
         raise HTTPException(status_code=503, detail="Set SHOPIFY_API_KEY and SHOPIFY_API_SECRET first.")
+    if len(settings.app_secret_key) < 32:
+        raise HTTPException(status_code=503, detail="Set APP_SECRET_KEY to a random value of at least 32 characters before installing Shopify.")
     if settings.app_url.startswith("http://") and "127.0.0.1" not in settings.app_url and "localhost" not in settings.app_url:
         raise HTTPException(status_code=500, detail="Shopify app URL must use HTTPS.")
     try:
@@ -151,13 +182,62 @@ async def shopify_callback(request: Request, db: Session = Depends(get_db)):
         installation.scopes = token_payload.get("scope", "")
         installation.installed_at = datetime.now(timezone.utc)
     db.commit()
-    return RedirectResponse("/login?shopify_installed=1", status_code=303)
+    return RedirectResponse("/?shopify_installed=1", status_code=303)
 
 
 @router.get("/api/shops")
 def shops(request: Request, db: Session = Depends(get_db)):
     require_user(request, db)
     return [{"shop": item.shop_domain, "installed_at": item.installed_at.isoformat() if item.installed_at else None} for item in db.scalars(select(ShopInstallation).order_by(ShopInstallation.shop_domain)).all()]
+
+
+@router.get("/api/dashboard/stats")
+def dashboard_stats(request: Request, db: Session = Depends(get_db)):
+    require_user(request, db)
+    return {
+        "shops": db.scalar(select(func.count()).select_from(ShopInstallation)) or 0,
+        "catalog_items": db.scalar(select(func.count()).select_from(SapCatalogItem)) or 0,
+        "updated": db.scalar(select(func.count()).select_from(SyncLog).where(SyncLog.status == "Updated")) or 0,
+        "not_found": db.scalar(select(func.count()).select_from(SyncLog).where(SyncLog.status == "Not found")) or 0,
+        "failed": db.scalar(select(func.count()).select_from(SyncLog).where(SyncLog.status == "Failed")) or 0,
+        "shopify_configured": bool(settings.shopify_api_key and settings.shopify_api_secret and len(settings.app_secret_key) >= 32),
+        "sap_catalog_configured": bool(settings.sap_base_url and settings.sap_price_endpoint),
+        "price_sync_enabled": settings.sap_price_confirmed,
+    }
+
+
+@router.get("/api/catalog")
+def catalog(request: Request, q: str = "", db: Session = Depends(get_db)):
+    require_user(request, db)
+    query = select(SapCatalogItem)
+    if q.strip():
+        term = f"%{q.strip()}%"
+        query = query.where((SapCatalogItem.sku.ilike(term)) | (SapCatalogItem.item_name.ilike(term)))
+    rows = db.scalars(query.order_by(SapCatalogItem.sku)).all()
+    return [{
+        "sku": row.sku,
+        "item_name": row.item_name,
+        "sap_price": str(row.sap_price),
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    } for row in rows]
+
+
+@router.post("/api/catalog/refresh")
+async def refresh_catalog(request: Request, db: Session = Depends(get_db)):
+    require_csrf(request, db)
+    try:
+        items = await fetch_sap_catalog()
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Could not refresh the SAP catalog: {exc}") from exc
+    if not items:
+        raise HTTPException(status_code=502, detail="SAP returned no catalog items; the existing catalog was kept unchanged.")
+    db.execute(delete(SapCatalogItem))
+    db.add_all([
+        SapCatalogItem(sku=item["sku"], item_name=item["item_name"], sap_price=item["sap_price"])
+        for item in items
+    ])
+    db.commit()
+    return {"count": len(items), "message": f"Loaded {len(items)} items from SAP."}
 
 
 @router.get("/api/products")
@@ -188,19 +268,76 @@ async def manual_sync(payload: SyncInput, request: Request, db: Session = Depend
     if installation is None:
         raise HTTPException(status_code=404, detail="This Shopify store is not installed.")
     sku = payload.sku.strip()
+    catalog_item = db.get(SapCatalogItem, sku)
+    if catalog_item is None:
+        raise HTTPException(status_code=404, detail="SKU is not in the saved SAP catalog. Refresh the catalog first.")
     try:
-        return await sync_one_sku(db, installation, sku)
+        return await sync_one_sku(db, installation, sku, sap_price=catalog_item.sap_price)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@router.post("/api/sync/bulk")
+async def manual_bulk_sync(payload: BulkSyncInput, request: Request, db: Session = Depends(get_db)):
+    require_csrf(request, db)
+    try:
+        shop_domain = normalize_shop_domain(payload.shop)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    installation = db.scalar(select(ShopInstallation).where(ShopInstallation.shop_domain == shop_domain))
+    if installation is None:
+        raise HTTPException(status_code=404, detail="This Shopify store is not installed.")
+
+    skus = list(dict.fromkeys(sku.strip() for sku in payload.skus if sku.strip()))
+    if not skus:
+        raise HTTPException(status_code=422, detail="Select at least one catalog item.")
+    catalog_items = {
+        item.sku: item
+        for item in db.scalars(select(SapCatalogItem).where(SapCatalogItem.sku.in_(skus))).all()
+    }
+    try:
+        variants = await list_variants(installation)
+    except Exception as exc:
+        failed = []
+        for sku in skus:
+            item = catalog_items.get(sku)
+            db.add(SyncLog(
+                shop_domain=shop_domain,
+                sku=sku,
+                sap_price=item.sap_price if item else None,
+                status="Failed",
+                error_message=f"Could not load Shopify variants: {exc}"[:2000],
+            ))
+            failed.append({"sku": sku, "status": "Failed", "message": str(exc)})
+        db.commit()
+        return {"results": failed}
+
+    results = []
+    for sku in skus:
+        item = catalog_items.get(sku)
+        if item is None:
+            message = "SKU is not in the saved SAP catalog. Refresh the catalog first."
+            db.add(SyncLog(shop_domain=shop_domain, sku=sku, status="Not found", error_message=message))
+            db.commit()
+            results.append({"sku": sku, "status": "Not found", "message": message})
+            continue
+        try:
+            results.append(await sync_one_sku(db, installation, sku, sap_price=item.sap_price, variants=variants))
+        except Exception as exc:
+            results.append({"sku": sku, "status": "Failed", "sap_price": str(item.sap_price), "message": str(exc)})
+    return {"results": results}
+
+
 @router.get("/api/sync-logs")
-def sync_logs(shop: str, request: Request, limit: int = 100, db: Session = Depends(get_db)):
+def sync_logs(request: Request, shop: str | None = None, limit: int = 250, db: Session = Depends(get_db)):
     require_user(request, db)
-    shop_domain = normalize_shop_domain(shop)
-    rows = db.scalars(select(SyncLog).where(SyncLog.shop_domain == shop_domain).order_by(SyncLog.created_at.desc()).limit(max(1, min(limit, 250)))).all()
+    query = select(SyncLog)
+    if shop:
+        shop_domain = normalize_shop_domain(shop)
+        query = query.where(SyncLog.shop_domain == shop_domain)
+    rows = db.scalars(query.order_by(SyncLog.created_at.desc()).limit(max(1, min(limit, 1000)))).all()
     return [{
-        "sku": row.sku, "sap_price": str(row.sap_price) if row.sap_price is not None else None,
+        "shop": row.shop_domain, "sku": row.sku, "sap_price": str(row.sap_price) if row.sap_price is not None else None,
         "old_price": str(row.shopify_old_price) if row.shopify_old_price is not None else None,
         "new_price": str(row.shopify_new_price) if row.shopify_new_price is not None else None,
         "status": row.status, "error": row.error_message,

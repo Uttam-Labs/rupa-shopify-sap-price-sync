@@ -9,25 +9,33 @@ from app.services.sap_service import fetch_price_for_sku
 from app.services.shopify_service import list_variants, update_variant_price
 
 
-async def sync_one_sku(db: Session, shop: ShopInstallation, sku: str) -> dict:
+async def sync_one_sku(
+    db: Session,
+    shop: ShopInstallation,
+    sku: str,
+    sap_price: Decimal | None = None,
+    variants: list[dict] | None = None,
+) -> dict:
     log = SyncLog(shop_domain=shop.shop_domain, sku=sku, status="Failed")
     db.add(log)
     try:
-        if not settings.sap_price_confirmed:
-            raise RuntimeError("Price sync is disabled until SAP Rate, currency, tax and KPEIN pricing-unit meaning are confirmed. Set SAP_PRICE_CONFIRMED=true only after confirmation.")
-        sap_price = await fetch_price_for_sku(sku)
-        log.sap_price = sap_price
-        variants = [v for v in await list_variants(shop) if v["sku"] == sku]
-        if not variants:
-            log.status = "Failed"
+        matching_variants = [v for v in (variants if variants is not None else await list_variants(shop)) if v["sku"] == sku]
+        if not matching_variants:
+            log.status = "Not found"
             log.error_message = "No Shopify variant has this exact SKU."
+            log.sap_price = sap_price
             db.commit()
-            raise LookupError(log.error_message)
-        if len(variants) > 1:
+            return {"status": "Not found", "sku": sku, "sap_price": str(sap_price) if sap_price is not None else None, "message": log.error_message}
+        if len(matching_variants) > 1:
             log.error_message = "More than one Shopify variant has this SKU; update was not attempted."
             db.commit()
             raise ValueError(log.error_message)
-        variant = variants[0]
+        if not settings.sap_price_confirmed:
+            raise RuntimeError("Price sync is disabled until SAP Rate, currency, tax and KPEIN pricing-unit meaning are confirmed. Set SAP_PRICE_CONFIRMED=true only after confirmation.")
+        if sap_price is None:
+            sap_price = await fetch_price_for_sku(sku)
+        log.sap_price = sap_price
+        variant = matching_variants[0]
         old_price = Decimal(str(variant["price"]))
         log.shopify_old_price = old_price
         if old_price == sap_price:

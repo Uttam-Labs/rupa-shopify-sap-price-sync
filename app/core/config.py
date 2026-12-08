@@ -56,6 +56,7 @@ class Settings:
     sap_price_endpoint: str = os.getenv("SAP_PRICE_ENDPOINT", "")
     sap_sku_field: str = os.getenv("SAP_SKU_FIELD", "Matnr")
     sap_price_field: str = os.getenv("SAP_PRICE_FIELD", "Rate")
+    sap_name_field: str = os.getenv("SAP_NAME_FIELD", "ItemName")
     sap_price_confirmed: bool = os.getenv("SAP_PRICE_CONFIRMED", "false").strip().lower() == "true"
 
 
