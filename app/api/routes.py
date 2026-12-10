@@ -327,18 +327,26 @@ async def catalog_page_api(
         ))
         if needs_update:
             installation = db.scalar(select(ShopInstallation).where(ShopInstallation.shop_domain == shop_domain))
-            variants = await list_variants(installation, db=db)
+            # This filter only needs SKU and price. Avoid fetching thousands of
+            # Shopify image URLs on every filter change.
+            variants = await list_variants(installation, db=db, include_images=False)
             variants_by_sku = {}
             for variant in variants:
-                variants_by_sku.setdefault(variant.get("sku"), []).append(variant)
-            for row in db.scalars(query.order_by(None)).all():
-                matches = variants_by_sku.get(row.sku, [])
-                row._shopify_price = matches[0]["price"] if len(matches) == 1 else None
-                row._needs_update = bool(matches and len(matches) == 1 and
-                    row.sap_price.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) !=
-                    Decimal(str(matches[0]["price"])).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+                sku = str(variant.get("sku") or "").strip()
+                if sku:
+                    variants_by_sku.setdefault(sku, []).append(variant)
             all_rows = db.scalars(query.order_by(None)).all()
-            skus_to_update = [row.sku for row in all_rows if getattr(row, "_needs_update", False)]
+            skus_to_update = []
+            for row in all_rows:
+                matches = variants_by_sku.get(row.sku, [])
+                if len(matches) != 1 or matches[0].get("price") is None:
+                    continue
+                sap_price = row.sap_price.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                shopify_price = Decimal(str(matches[0]["price"])).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                )
+                if sap_price != shopify_price:
+                    skus_to_update.append(row.sku)
             query = query.where(SapCatalogItem.sku.in_(skus_to_update))
         elif match_status != "all":
             query = query.where(has_match if match_status == "found" else ~has_match)
