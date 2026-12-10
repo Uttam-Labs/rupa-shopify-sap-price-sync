@@ -486,20 +486,44 @@ async def manual_bulk_sync(payload: BulkSyncInput, request: Request, db: Session
 
 
 @router.get("/api/sync-logs")
-def sync_logs(request: Request, shop: str | None = None, limit: int = 250, db: Session = Depends(get_db)):
+def sync_logs(
+    request: Request,
+    shop: str | None = None,
+    limit: int = 250,
+    page: int | None = Query(default=None, ge=1),
+    page_size: int = Query(default=100, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
     require_user(request, db)
     query = select(SyncLog)
     if shop:
         shop_domain = normalize_shop_domain(shop)
         query = query.where(SyncLog.shop_domain == shop_domain)
-    rows = db.scalars(query.order_by(SyncLog.created_at.desc()).limit(max(1, min(limit, 1000)))).all()
-    return [{
-        "shop": row.shop_domain, "sku": row.sku, "sap_price": str(row.sap_price) if row.sap_price is not None else None,
-        "old_price": str(row.shopify_old_price) if row.shopify_old_price is not None else None,
-        "new_price": str(row.shopify_new_price) if row.shopify_new_price is not None else None,
-        "status": row.status, "error": row.error_message,
-        "created_at": row.created_at.isoformat() if row.created_at else None,
-    } for row in rows]
+    def serialize(row: SyncLog) -> dict:
+        return {
+            "shop": row.shop_domain, "sku": row.sku,
+            "sap_price": str(row.sap_price) if row.sap_price is not None else None,
+            "old_price": str(row.shopify_old_price) if row.shopify_old_price is not None else None,
+            "new_price": str(row.shopify_new_price) if row.shopify_new_price is not None else None,
+            "status": row.status, "error": row.error_message,
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+        }
+
+    ordered = query.order_by(SyncLog.created_at.desc(), SyncLog.id.desc())
+    if page is not None:
+        total = db.scalar(select(func.count()).select_from(query.order_by(None).subquery())) or 0
+        page_count = max(1, (total + page_size - 1) // page_size)
+        page = min(page, page_count)
+        rows = db.scalars(ordered.offset((page - 1) * page_size).limit(page_size)).all()
+        return {
+            "items": [serialize(row) for row in rows],
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "page_count": page_count,
+        }
+    rows = db.scalars(ordered.limit(max(1, min(limit, 1000)))).all()
+    return [serialize(row) for row in rows]
 
 
 @router.get("/api/cron/price-sync")
