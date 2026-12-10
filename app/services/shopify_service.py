@@ -174,7 +174,7 @@ async def list_variants(shop: ShopInstallation, db: Session | None = None) -> li
     query = """
     query ProductVariants($first: Int!, $after: String) {
       productVariants(first: $first, after: $after) {
-        edges { cursor node { id title sku price product { id title } } }
+        edges { cursor node { id title sku price product { id title featuredImage { url altText } } } }
         pageInfo { hasNextPage endCursor }
       }
     }
@@ -186,10 +186,13 @@ async def list_variants(shop: ShopInstallation, db: Session | None = None) -> li
         connection = data.get("productVariants") or {}
         for edge in connection.get("edges", []):
             node = edge["node"]
+            featured_image = (node.get("product") or {}).get("featuredImage") or {}
             items.append({
                 "variant_id": node["id"], "product_id": node["product"]["id"],
                 "product_title": node["product"]["title"], "variant_title": node["title"],
                 "sku": node.get("sku") or "", "price": node.get("price"),
+                "product_image": featured_image.get("url"),
+                "product_image_alt": featured_image.get("altText") or node["product"]["title"],
             })
         page = connection.get("pageInfo") or {}
         if not page.get("hasNextPage"):
