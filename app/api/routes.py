@@ -19,6 +19,7 @@ from app.models.shop import OAuthState, ShopInstallation
 from app.models.sync_log import SyncLog
 from app.models.catalog_item import SapCatalogItem
 from app.models.shopify_sku_cache import ShopifySkuCache
+from app.models.admin_setting import AdminSetting
 from app.services.auth_service import SESSION_COOKIE, authenticate_user, create_session, get_current_user, hash_session_token, set_session_cookie
 from app.services.shopify_service import authorization_url, exchange_code, normalize_shop_domain
 from app.services.sync_service import sync_one_sku
@@ -45,6 +46,10 @@ class SyncInput(BaseModel):
 class BulkSyncInput(BaseModel):
     shop: str = Field(min_length=1, max_length=255)
     skus: list[str] = Field(min_length=1, max_length=250)
+
+
+class AdminSettingsInput(BaseModel):
+    log_retention_days: int = Field(ge=1, le=365)
 
 
 
@@ -111,7 +116,27 @@ def logs_page(request: Request, db: Session = Depends(get_db)):
 def settings_page(request: Request, db: Session = Depends(get_db)):
     if get_current_user(request, db) is None:
         return RedirectResponse("/login", status_code=303)
-    return RedirectResponse("/catalog", status_code=303)
+    return FileResponse(STATIC / "settings.html")
+
+
+@router.get("/api/admin/settings")
+def get_admin_settings(request: Request, db: Session = Depends(get_db)):
+    require_user(request, db)
+    setting = db.get(AdminSetting, "log_retention_days")
+    return {"log_retention_days": int(setting.value) if setting else 2}
+
+
+@router.put("/api/admin/settings")
+def update_admin_settings(payload: AdminSettingsInput, request: Request, db: Session = Depends(get_db)):
+    require_csrf(request, db)
+    setting = db.get(AdminSetting, "log_retention_days")
+    if setting is None:
+        setting = AdminSetting(key="log_retention_days", value=str(payload.log_retention_days))
+        db.add(setting)
+    else:
+        setting.value = str(payload.log_retention_days)
+    db.commit()
+    return {"log_retention_days": payload.log_retention_days, "message": "Admin settings saved."}
 
 
 @router.get("/login", include_in_schema=False)
@@ -564,22 +589,24 @@ def cron_cleanup_logs(
     token: str = Query(min_length=1, max_length=512),
     db: Session = Depends(get_db),
 ):
-    """Delete sync history older than five days using the configured cron token."""
+    """Delete sync history older than the admin-configured retention period."""
     expected_token = settings.cron_sync_token
     if not expected_token:
         raise HTTPException(status_code=503, detail="CRON_SYNC_TOKEN is not configured.")
     if not hmac.compare_digest(token, expected_token):
         raise HTTPException(status_code=401, detail="A valid cron token is required.")
 
-    cutoff = datetime.now(timezone.utc) - timedelta(days=5)
+    setting = db.get(AdminSetting, "log_retention_days")
+    retention_days = int(setting.value) if setting else 2
+    cutoff = datetime.now(timezone.utc) - timedelta(days=retention_days)
     result = db.execute(delete(SyncLog).where(SyncLog.created_at < cutoff))
     db.commit()
     deleted_count = max(result.rowcount or 0, 0)
     logger.info("Cron log cleanup removed %s records older than %s", deleted_count, cutoff.isoformat())
     return {
         "status": "complete",
-        "retention_days": 5,
+        "retention_days": retention_days,
         "deleted_count": deleted_count,
         "cutoff": cutoff.isoformat(),
-        "message": f"Deleted {deleted_count} sync log records older than five days.",
+        "message": f"Deleted {deleted_count} sync log records older than {retention_days} days.",
     }

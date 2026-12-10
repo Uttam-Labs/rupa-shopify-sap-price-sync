@@ -14,6 +14,7 @@ from app.models import user as _user_model  # noqa: F401
 from app.models import catalog_item as _catalog_item_model  # noqa: F401
 from app.models import shopify_sku_cache as _shopify_sku_cache_model  # noqa: F401
 from app.models import auto_sync_state as _auto_sync_state_model  # noqa: F401
+from app.models import admin_setting as _admin_setting_model  # noqa: F401
 
 
 @asynccontextmanager
