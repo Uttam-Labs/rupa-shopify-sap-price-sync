@@ -533,3 +533,29 @@ async def cron_price_sync(
     )
     logger.info("Scheduled price sync summary: %s", result)
     return result
+
+
+@router.get("/api/cron/cleanup-logs")
+def cron_cleanup_logs(
+    token: str = Query(min_length=1, max_length=512),
+    db: Session = Depends(get_db),
+):
+    """Delete sync history older than five days using the configured cron token."""
+    expected_token = settings.cron_sync_token
+    if not expected_token:
+        raise HTTPException(status_code=503, detail="CRON_SYNC_TOKEN is not configured.")
+    if not hmac.compare_digest(token, expected_token):
+        raise HTTPException(status_code=401, detail="A valid cron token is required.")
+
+    cutoff = datetime.now(timezone.utc) - timedelta(days=5)
+    result = db.execute(delete(SyncLog).where(SyncLog.created_at < cutoff))
+    db.commit()
+    deleted_count = max(result.rowcount or 0, 0)
+    logger.info("Cron log cleanup removed %s records older than %s", deleted_count, cutoff.isoformat())
+    return {
+        "status": "complete",
+        "retention_days": 5,
+        "deleted_count": deleted_count,
+        "cutoff": cutoff.isoformat(),
+        "message": f"Deleted {deleted_count} sync log records older than five days.",
+    }

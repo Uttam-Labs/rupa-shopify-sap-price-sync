@@ -33,6 +33,7 @@ The confirmed SAP pricing rule is `Rate` in INR per piece, inclusive of applicab
 - Saved SAP catalog with item name, SKU, SAP price, and refresh time.
 - Paginated Shopify product-variant list with exact SKU matching and current price.
 - Resumable, per-store cron sync at `GET /api/cron/price-sync?shop=your-store.myshopify.com&token=<CRON_SYNC_TOKEN>`. Set a long random `CRON_SYNC_TOKEN`. Each call processes up to 1,000 mismatches or 240 seconds, saves its cursor and per-SKU sync logs, and returns updated, failed, and remaining counts. Repeat calls until the response says `status: complete`; simultaneous calls for the same store are safely skipped. Query tokens can appear in server or proxy access logs, so use HTTPS and restrict access to those logs.
+- Daily log cleanup at `GET /api/cron/cleanup-logs?token=<CRON_SYNC_TOKEN>` deletes sync log records older than five days and returns the deleted count.
 - Single-row and multi-select manual sync, `Not found` results for missing Shopify variants, skip when price already matches, rejection of ambiguous duplicate Shopify SKUs, and a persistent log for each attempt.
 - `GET /health` and FastAPI API docs at `/docs`.
 
