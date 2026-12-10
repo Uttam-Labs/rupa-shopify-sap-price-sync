@@ -174,7 +174,7 @@ async def list_variants(shop: ShopInstallation, db: Session | None = None) -> li
     query = """
     query ProductVariants($first: Int!, $after: String) {
       productVariants(first: $first, after: $after) {
-        edges { cursor node { id title sku price product { id title featuredImage { url altText } } } }
+        edges { cursor node { id title sku price product { id title images(first: 1) { nodes { url altText } } featuredMedia { preview { image { url altText } } ... on MediaImage { image { url altText } } } featuredImage { url altText } } } }
         pageInfo { hasNextPage endCursor }
       }
     }
@@ -186,13 +186,21 @@ async def list_variants(shop: ShopInstallation, db: Session | None = None) -> li
         connection = data.get("productVariants") or {}
         for edge in connection.get("edges", []):
             node = edge["node"]
-            featured_image = (node.get("product") or {}).get("featuredImage") or {}
+            product = node.get("product") or {}
+            featured_media = product.get("featuredMedia") or {}
+            product_images = (product.get("images") or {}).get("nodes") or []
+            featured_image = (
+                featured_media.get("image")
+                or (featured_media.get("preview") or {}).get("image")
+                or product.get("featuredImage")
+                or (product_images[0] if product_images else {})
+            )
             items.append({
-                "variant_id": node["id"], "product_id": node["product"]["id"],
-                "product_title": node["product"]["title"], "variant_title": node["title"],
+                "variant_id": node["id"], "product_id": product["id"],
+                "product_title": product["title"], "variant_title": node["title"],
                 "sku": node.get("sku") or "", "price": node.get("price"),
                 "product_image": featured_image.get("url"),
-                "product_image_alt": featured_image.get("altText") or node["product"]["title"],
+                "product_image_alt": featured_image.get("altText") or product["title"],
             })
         page = connection.get("pageInfo") or {}
         if not page.get("hasNextPage"):
