@@ -22,6 +22,7 @@ from app.models.shopify_sku_cache import ShopifySkuCache
 from app.services.auth_service import SESSION_COOKIE, authenticate_user, create_session, get_current_user, hash_session_token, set_session_cookie
 from app.services.shopify_service import authorization_url, exchange_code, normalize_shop_domain
 from app.services.sync_service import sync_one_sku
+from app.services.batch_sync_service import run_price_sync_batch
 from app.services.sap_service import fetch_sap_catalog
 from app.services.shopify_service import get_shop_pricing_settings, list_variants
 from app.services.token_crypto import encrypt_token
@@ -491,3 +492,38 @@ def sync_logs(request: Request, shop: str | None = None, limit: int = 250, db: S
         "status": row.status, "error": row.error_message,
         "created_at": row.created_at.isoformat() if row.created_at else None,
     } for row in rows]
+
+
+@router.post("/api/cron/price-sync")
+async def cron_price_sync(
+    request: Request,
+    shop: str = Query(min_length=1, max_length=255),
+    batch_size: int = Query(default=1000, ge=1, le=1000),
+    max_seconds: int = Query(default=240, ge=5, le=240),
+    db: Session = Depends(get_db),
+):
+    """Synchronize a resumable batch of SAP/Shopify price mismatches."""
+    expected_token = settings.cron_sync_token
+    if not expected_token:
+        raise HTTPException(status_code=503, detail="CRON_SYNC_TOKEN is not configured.")
+    authorization = request.headers.get("authorization", "")
+    scheme, _, supplied_token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not supplied_token or not hmac.compare_digest(supplied_token, expected_token):
+        raise HTTPException(status_code=401, detail="A valid cron bearer token is required.")
+
+    try:
+        shop_domain = normalize_shop_domain(shop)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    installation = db.scalar(select(ShopInstallation).where(ShopInstallation.shop_domain == shop_domain))
+    if installation is None:
+        raise HTTPException(status_code=404, detail="This Shopify store is not installed.")
+
+    result = await run_price_sync_batch(
+        db,
+        installation,
+        batch_size=batch_size,
+        max_seconds=max_seconds,
+    )
+    logger.info("Scheduled price sync summary: %s", result)
+    return result

@@ -31,6 +31,7 @@ class Settings:
     app_version: str = os.getenv("APP_VERSION", "0.1.0")
     debug: bool = os.getenv("DEBUG", "false").strip().lower() == "true"
     app_secret_key: str = os.getenv("APP_SECRET_KEY", "")
+    cron_sync_token: str = os.getenv("CRON_SYNC_TOKEN", "").strip()
     app_url: str = _public_app_url()
 
     database_host: str = os.getenv("DB_HOST", "localhost")

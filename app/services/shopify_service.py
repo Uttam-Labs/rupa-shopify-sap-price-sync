@@ -170,15 +170,27 @@ async def graphql(shop: ShopInstallation, query: str, variables: dict | None = N
     return payload.get("data", {})
 
 
-async def list_variants(shop: ShopInstallation, db: Session | None = None) -> list[dict]:
+async def list_variants(
+    shop: ShopInstallation,
+    db: Session | None = None,
+    *,
+    include_images: bool = True,
+) -> list[dict]:
+    product_fields = (
+        "id title images(first: 1) { nodes { url altText } } "
+        "featuredMedia { preview { image { url altText } } ... on MediaImage { image { url altText } } } "
+        "featuredImage { url altText }"
+        if include_images
+        else "id title"
+    )
     query = """
     query ProductVariants($first: Int!, $after: String) {
       productVariants(first: $first, after: $after) {
-        edges { cursor node { id title sku price product { id title images(first: 1) { nodes { url altText } } featuredMedia { preview { image { url altText } } ... on MediaImage { image { url altText } } } featuredImage { url altText } } } }
+        edges { cursor node { id title sku price product { PRODUCT_FIELDS } } }
         pageInfo { hasNextPage endCursor }
       }
     }
-    """
+    """.replace("PRODUCT_FIELDS", product_fields)
     items: list[dict] = []
     cursor = None
     while True:
