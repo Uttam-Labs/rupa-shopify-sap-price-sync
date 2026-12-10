@@ -502,22 +502,20 @@ def sync_logs(request: Request, shop: str | None = None, limit: int = 250, db: S
     } for row in rows]
 
 
-@router.post("/api/cron/price-sync")
+@router.get("/api/cron/price-sync")
 async def cron_price_sync(
-    request: Request,
     shop: str = Query(min_length=1, max_length=255),
+    token: str = Query(min_length=1, max_length=512),
     batch_size: int = Query(default=1000, ge=1, le=1000),
     max_seconds: int = Query(default=240, ge=5, le=240),
     db: Session = Depends(get_db),
 ):
-    """Synchronize a resumable batch of SAP/Shopify price mismatches."""
+    """Synchronize a resumable batch using a cron token in the URL."""
     expected_token = settings.cron_sync_token
     if not expected_token:
         raise HTTPException(status_code=503, detail="CRON_SYNC_TOKEN is not configured.")
-    authorization = request.headers.get("authorization", "")
-    scheme, _, supplied_token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not supplied_token or not hmac.compare_digest(supplied_token, expected_token):
-        raise HTTPException(status_code=401, detail="A valid cron bearer token is required.")
+    if not hmac.compare_digest(token, expected_token):
+        raise HTTPException(status_code=401, detail="A valid cron token is required.")
 
     try:
         shop_domain = normalize_shop_domain(shop)
